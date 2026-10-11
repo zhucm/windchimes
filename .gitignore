@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+风铃1.png
+.env*
+!.env.example
+*.log
+coverage/
+.idea/
+.vscode/

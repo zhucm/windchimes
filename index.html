@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#eee9df" />
+    <meta name="description" content="一枚会随风轻响的虚拟金属风铃。" />
+    <title>听风 · Wind Chimes</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div class="ambient-glow" aria-hidden="true"></div>
+      <header class="site-header">
+        <div class="brand"><span class="brand-mark" aria-hidden="true">✳</span><span>听风 <small>WIND CHIMES</small></span></div>
+        <span class="edition">一隅清音 · 01</span>
+      </header>
+
+      <main class="stage">
+        <div id="scene" class="scene" role="img" aria-label="悬挂在两扇格子玻璃推门前的铜色风铃。拖动顶部木质圆盘使风铃晃动；拖住金属管可拉起并松开；左右拖动玻璃门片可推门；拖动空白处查看不同角度"></div>
+        <div class="scene-vignette" aria-hidden="true"></div>
+        <div class="drag-hint" aria-hidden="true">↟ <span>拖木顶晃动 · 拖铜管拉起 · 左右推门 · 拖空白处查看</span></div>
+
+        <section class="intro" aria-labelledby="title">
+          <span class="eyebrow"><span class="eyebrow-line"></span> A MOMENT OF STILLNESS</span>
+          <h1 id="title">让风，<br /><em>有了声音。</em></h1>
+          <p>一枚悬于空中的风铃。风起时，铜管轻轻相遇，留下片刻清响。</p>
+          <div class="intro-index"><span>01</span><span class="intro-rule"></span><span>随风而动</span></div>
+        </section>
+
+        <aside class="side-note" aria-hidden="true"><span>THE SOUND OF A BREEZE</span><span class="side-rule"></span><span>2026</span></aside>
+
+        <section class="control-panel" aria-label="风铃控制">
+          <div class="panel-heading"><span class="panel-dot"></span><span>调一阵风</span><span class="panel-separator"></span><span class="panel-subtitle">拖空白处转动视角</span></div>
+          <div class="control-grid">
+            <div class="control-group wind-control">
+              <div class="control-title"><label for="wind">风力</label><span id="wind-value">阵风</span></div>
+              <input id="wind" type="range" min="0" max="100" value="82" aria-valuetext="阵风" />
+              <div class="range-labels"><span>静止</span><span>轻风</span><span>阵风</span></div>
+            </div>
+            <div class="control-group tone-control">
+              <div class="control-title" id="tone-title">碰撞音色</div>
+              <div class="tone-list" role="group" aria-labelledby="tone-title">
+                <button class="tone-option" type="button" data-tone="copper" aria-pressed="true">暖铜 <span>低沉悠长</span></button>
+                <button class="tone-option" type="button" data-tone="silver" aria-pressed="false">清银 <span>明亮清脆</span></button>
+                <button class="tone-option" type="button" data-tone="glass" aria-pressed="false">琉璃 <span>高亮空灵</span></button>
+                <button class="tone-option" type="button" data-tone="aluminum" aria-pressed="false">铝铃 <span>轻盈清脆</span></button>
+                <button class="tone-option" type="button" data-tone="crystal" aria-pressed="false">水晶杯 <span>空灵悠扬</span></button>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button id="reset-scene" class="reset-button" type="button">重置场景</button>
+              <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="false"><span class="sound-icon" aria-hidden="true">♪</span><span id="sound-label">开启声音</span></button>
+            </div>
+          </div>
+        </section>
+        <div class="bottom-caption"><span>随重力摇曳 · 随风轻响</span><span>拾起一点宁静</span></div>
+      </main>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
