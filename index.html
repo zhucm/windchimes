@@ -4,10 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#eee9df" />
-    <meta name="description" content="一枚会随风轻响的虚拟金属风铃。" />
-    <title>听风 · Wind Chimes</title>
+    <meta name="description" content="一枚会随风轻响的风铃。" />
+    <title>听风·Wind Chimes</title>
+    
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://windchimes.yotooapp.com"/> 
+    <meta property="og:title" content="听风·Wind Chimes">
+    <meta property="og:description" content="一枚会随风轻响的风铃。">
+    <meta property="og:image" content="https://windchimes.yotooapp.com/favicon.png">
+    <meta property="og:site_name" content="听风·Wind Chimes">
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
+
+    <script>
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "https://hm.baidu.com/hm.js?c361f3ed54bbd010237e9ee1dd8edac2";
+      var s = document.getElementsByTagName("script")[0]; 
+      s.parentNode.insertBefore(hm, s);
+    })();
+    </script>
+    
   </head>
   <body>
     <div id="app">
@@ -25,6 +44,7 @@
         <section class="intro" aria-labelledby="title">
           <span class="eyebrow"><span class="eyebrow-line"></span> A MOMENT OF STILLNESS</span>
           <h1 id="title">让风，<br /><em>有了声音。</em></h1>
+          <div class="mobile-drag-hint"><span aria-hidden="true">↟</span><span>拖木顶晃动 · 拖铜管拉起 · 左右推门 · 拖空白处查看</span></div>
           <p>一枚悬于空中的风铃。风起时，铜管轻轻相遇，留下片刻清响。</p>
           <div class="intro-index"><span>01</span><span class="intro-rule"></span><span>随风而动</span></div>
         </section>
@@ -50,10 +70,12 @@
               </div>
             </div>
             <div class="panel-actions">
+              <button id="motion-toggle" class="motion-toggle" type="button" aria-pressed="false">开启重力</button>
               <button id="reset-scene" class="reset-button" type="button">重置场景</button>
               <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="false"><span class="sound-icon" aria-hidden="true">♪</span><span id="sound-label">开启声音</span></button>
             </div>
           </div>
+          <p id="motion-status" class="motion-status" role="status"></p>
         </section>
         <div class="bottom-caption"><span>随重力摇曳 · 随风轻响</span><span>拾起一点宁静</span></div>
       </main>

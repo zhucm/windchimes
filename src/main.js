@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { ChimeAudio } from './audio.js';
 import { WindChimePhysics, TOP_Y, CORD_LENGTH, TUBE_RADIUS, projectGrab } from './physics.js';
 import { HangingRope } from './rope.js';
+import { GeometricShadows } from './shadows.js';
+import { MotionInput, mapGravity } from './motion.js';
+import { leafRedness } from './season.js';
+import { LeafShadows } from './leaf-shadows.js';
+import { FallingLeaves } from './falling-leaves.js';
+import { LeafContact } from './leaf-contact.js';
 
 const sceneElement = document.querySelector('#scene');
 const introElement = document.querySelector('.intro');
@@ -13,6 +19,16 @@ const soundToggle = document.querySelector('#sound-toggle');
 const soundLabel = document.querySelector('#sound-label');
 const audio = new ChimeAudio();
 const physics = new WindChimePhysics();
+const motionToggle = document.querySelector('#motion-toggle');
+const motionStatus = document.querySelector('#motion-status');
+const motion = new MotionInput(({ enabled, pending, message }) => {
+  motionToggle.setAttribute('aria-pressed', String(enabled));
+  motionToggle.disabled = pending;
+  motionToggle.textContent = pending ? '授权中…' : enabled ? '关闭重力' : '开启重力';
+  motionStatus.textContent = message;
+});
+motionToggle.addEventListener('click', () => motion.enabled ? motion.disable() : motion.enable());
+if (import.meta.hot) import.meta.hot.dispose(() => motion.dispose());
 
 const scene = new THREE.Scene();
 const visualRoot = new THREE.Group();
@@ -31,29 +47,16 @@ function updateCamera() {
   camera.updateMatrixWorld();
 }
 updateCamera();
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.55;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 sceneElement.append(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xfff8ec, 0x967a62, 2.25));
 const keyLight = new THREE.DirectionalLight(0xfff2de, 3.2);
-keyLight.position.set(-2, 3.2, 5.5);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(4096, 4096);
-keyLight.shadow.camera.left = -4.5;
-keyLight.shadow.camera.right = 4.5;
-keyLight.shadow.camera.top = 5.5;
-keyLight.shadow.camera.bottom = -5.5;
-keyLight.shadow.camera.near = 0.5;
-keyLight.shadow.camera.far = 20;
-keyLight.shadow.intensity = 0.72;
-keyLight.shadow.normalBias = 0.012;
-keyLight.shadow.radius = 2;
+keyLight.position.set(-0.7, 1.45, 5.5);
 scene.add(keyLight);
 const rimLight = new THREE.DirectionalLight(0xffe5bf, 2.1);
 rimLight.position.set(3, 2, -4);
@@ -73,7 +76,6 @@ const glassMaterial = new THREE.MeshPhysicalMaterial({
   color: 0xaed3eb, roughness: 0.045, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.035,
   transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide,
 });
-const glassShadowMaterial = new THREE.ShadowMaterial({ color: 0x403e3b, opacity: 0.47, side: THREE.DoubleSide, depthWrite: false });
 const reflectionCanvas = document.createElement('canvas');
 reflectionCanvas.width = 256;
 reflectionCanvas.height = 4;
@@ -110,11 +112,6 @@ const panels = [-1, 1].map((side) => {
   glass.position.y = doorCenter;
   glass.userData.panel = panel;
   group.add(glass);
-  const shadowReceiver = new THREE.Mesh(new THREE.PlaneGeometry(3.34, doorHeight), glassShadowMaterial);
-  shadowReceiver.position.set(0, doorCenter, 0.024);
-  shadowReceiver.receiveShadow = true;
-  shadowReceiver.raycast = () => {};
-  group.add(shadowReceiver);
   const reflection = new THREE.Mesh(new THREE.PlaneGeometry(3.27, doorHeight - 0.08), reflectionMaterial);
   reflection.position.set(0, doorCenter, 0.012);
   reflection.raycast = () => {};
@@ -245,6 +242,9 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+panels[0].offset = 0;
+panels[0].group.position.x = -1.67;
+let doorEntrance = { start: null, from: 0 };
 
 const windLabels = value => value < 8 ? '静止' : value < 34 ? '轻风' : value < 68 ? '微风' : '阵风';
 function updateWindLabel() {
@@ -294,20 +294,199 @@ topGroup.traverse(object => {
 });
 visualRoot.add(topGroup);
 
+// Curved leaf silhouettes also supply the real geometry used by door shadows.
+const foliage = new THREE.Group();
+foliage.position.z = 0.2;
+foliage.scale.setScalar(0.5);
+visualRoot.add(foliage);
+const branchCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.08, -0.5, 0),
+  new THREE.Vector3(0.2, -0.94, 0), new THREE.Vector3(0.32, -1.28, 0),
+]);
+const mapleEdge = [
+  [0, 0.006], [0.10, 0.009], [0.14, 0.055],
+  [0.08, 0.18], [0.14, 0.16], [0.15, 0.18], [0.19, 0.12], [0.22, 0.085],
+  [0.23, 0.18], [0.26, 0.17], [0.27, 0.22], [0.30, 0.20], [0.36, 0.27],
+  [0.35, 0.20], [0.38, 0.19], [0.35, 0.13], [0.38, 0.075],
+  [0.43, 0.11], [0.43, 0.08], [0.49, 0.09], [0.48, 0.045], [0.56, 0],
+];
+const mapleShape = new THREE.Shape();
+const mapleOutline = mapleEdge.map(([x, y]) => {
+  const stem = x <= 0.1 && Math.abs(y) <= 0.009;
+  return [x, stem ? y * 0.125 : y];
+});
+mapleShape.moveTo(...mapleOutline[0]);
+mapleOutline.slice(1).forEach(([x, y]) => mapleShape.lineTo(x, y));
+mapleOutline.slice(0, -1).reverse().forEach(([x, y]) => mapleShape.lineTo(x, -y));
+mapleShape.closePath();
+const leafGeometry = new THREE.ShapeGeometry(mapleShape);
+const leafPositions = leafGeometry.attributes.position;
+for (let vertex = 0; vertex < leafPositions.count; vertex++) {
+  const x = leafPositions.getX(vertex);
+  const y = leafPositions.getY(vertex);
+  const curve = 0.035 * Math.sin(Math.PI * Math.max(0, x - 0.1) / 0.46)
+    * (1 - Math.min(1, Math.abs(y) / 0.27));
+  leafPositions.setZ(vertex, curve);
+}
+leafGeometry.computeVertexNormals();
+const leafUVs = leafGeometry.attributes.uv;
+for (let vertex = 0; vertex < leafPositions.count; vertex++) {
+  leafUVs.setXY(vertex, leafPositions.getX(vertex) / 0.56, (leafPositions.getY(vertex) + 0.27) / 0.54);
+}
+const leafCanvas = document.createElement('canvas');
+leafCanvas.width = leafCanvas.height = 512;
+const leafContext = leafCanvas.getContext('2d');
+const leafTexturePoint = (x, y) => [x / 0.56 * 512, (0.27 - y) / 0.54 * 512];
+const leafGradient = leafContext.createLinearGradient(0, 512, 512, 0);
+leafGradient.addColorStop(0, '#365e29');
+leafGradient.addColorStop(0.5, '#699341');
+leafGradient.addColorStop(1, '#8aac52');
+leafContext.fillStyle = leafGradient;
+leafContext.fillRect(0, 0, 512, 512);
+leafContext.beginPath();
+leafContext.moveTo(...leafTexturePoint(...mapleOutline[0]));
+mapleOutline.slice(1).forEach(point => leafContext.lineTo(...leafTexturePoint(...point)));
+mapleOutline.slice(0, -1).reverse().forEach(([x, y]) => leafContext.lineTo(...leafTexturePoint(x, -y)));
+leafContext.closePath();
+leafContext.save();
+leafContext.clip();
+leafContext.strokeStyle = 'rgba(31, 62, 24, 0.65)';
+leafContext.lineWidth = 4;
+leafContext.stroke();
+function drawLeafVein(start, end, width, color) {
+  leafContext.beginPath();
+  leafContext.moveTo(...leafTexturePoint(...start));
+  leafContext.lineTo(...leafTexturePoint(...end));
+  leafContext.lineWidth = width;
+  leafContext.strokeStyle = color;
+  leafContext.stroke();
+}
+leafContext.lineCap = 'round';
+for (const tip of [[0.55, 0], [0.35, 0.25], [0.35, -0.25], [0.085, 0.17], [0.085, -0.17]]) {
+  const base = [0.14, 0];
+  drawLeafVein(base, tip, 4, 'rgba(36, 73, 29, 0.45)');
+  drawLeafVein(base, tip, 1.8, 'rgba(190, 211, 119, 0.85)');
+  const dx = tip[0] - base[0];
+  const dy = tip[1] - base[1];
+  for (let step = 1; step <= 4; step++) {
+    const t = step / 6;
+    const start = [base[0] + dx * t, dy * t];
+    for (const side of [-1, 1]) {
+      const end = [start[0] + dx * 0.14 - dy * side * 0.23,
+        start[1] + dy * 0.14 + dx * side * 0.23];
+      drawLeafVein(start, end, 0.9, 'rgba(176, 197, 112, 0.5)');
+    }
+  }
+}
+drawLeafVein([0, 0], [0.14, 0], 2.5, '#a7b56f');
+leafContext.restore();
+const leafTexture = new THREE.CanvasTexture(leafCanvas);
+leafTexture.colorSpace = THREE.SRGBColorSpace;
+const greenLeafPixels = leafContext.getImageData(0, 0, 512, 512);
+const seasonalLeafPixels = leafContext.createImageData(512, 512);
+let previousLeafRedness = -1;
+let lastSeasonCheck = -Infinity;
+function updateLeafSeason() {
+  const redness = leafRedness();
+  if (redness === previousLeafRedness) return;
+  previousLeafRedness = redness;
+  const yellow = Math.min(1, redness / 0.45);
+  const red = Math.max(0, (redness - 0.45) / 0.55);
+  const original = greenLeafPixels.data;
+  const pixels = seasonalLeafPixels.data;
+  for (let pixel = 0; pixel < original.length; pixel += 4) {
+    const green = original[pixel + 1];
+    pixels[pixel] = original[pixel] * (1 - yellow) + Math.min(255, green * 1.8) * yellow;
+    pixels[pixel + 1] = green * (1 - yellow) + green * (1.25 - red * 0.77) * yellow;
+    pixels[pixel + 2] = original[pixel + 2] * (1 - yellow * 0.4);
+    pixels[pixel + 3] = original[pixel + 3];
+  }
+  leafContext.putImageData(seasonalLeafPixels, 0, 0);
+  leafTexture.needsUpdate = true;
+}
+updateLeafSeason();
+const leaves = new THREE.InstancedMesh(leafGeometry,
+  new THREE.MeshStandardMaterial({ map: leafTexture, roughness: 0.72, side: THREE.DoubleSide }), 6);
+leaves.castShadow = true;
+const leafTransform = new THREE.Object3D();
+const leafPoses = [];
+const branchMaterial = new THREE.MeshStandardMaterial({ color: 0x35281d, roughness: 0.95 });
+function addMapleBranch(curve, radius, segments) {
+  const geometry = new THREE.TubeGeometry(curve, segments, radius, 5, false);
+  const positions = geometry.attributes.position;
+  for (let ring = 0; ring <= segments; ring++) {
+    const center = curve.getPointAt(ring / segments);
+    const taper = 1 - 0.72 * ring / segments;
+    for (let side = 0; side <= 5; side++) {
+      const vertex = ring * 6 + side;
+      positions.setXYZ(vertex,
+        center.x + (positions.getX(vertex) - center.x) * taper,
+        center.y + (positions.getY(vertex) - center.y) * taper,
+        center.z + (positions.getZ(vertex) - center.z) * taper);
+    }
+  }
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, branchMaterial);
+  mesh.castShadow = true;
+  foliage.add(mesh);
+}
+addMapleBranch(branchCurve, 0.03, 12);
+const leafNodes = [new THREE.Vector3(-0.16, -0.68, 0.025),
+  new THREE.Vector3(0.37, -0.97, -0.04), branchCurve.getPointAt(1)];
+for (let fork = 0; fork < 2; fork++) {
+  const start = branchCurve.getPointAt(0.37 + fork * 0.25);
+  const end = leafNodes[fork];
+  const middle = start.clone().lerp(end, 0.5);
+  middle.y += 0.035;
+  addMapleBranch(new THREE.CatmullRomCurve3([start, middle, end]), 0.015, 6);
+}
+leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+for (let index = 0; index < 6; index++) {
+  const pair = Math.floor(index / 2);
+  const side = index % 2 === 0 ? 1 : -1;
+  const angle = side > 0 ? -0.2 - pair * 0.1 : Math.PI + 0.2 + pair * 0.06;
+  const tilt = [-0.22, 0.1, 0.27, -0.18, 0.12, -0.3][index];
+  leafTransform.rotation.set(side * (0.12 + pair * 0.045), tilt, angle);
+  leafTransform.scale.setScalar(3 * (0.9 - pair * 0.12 + (side < 0 ? -0.05 : 0)));
+  leafPoses.push({ transform: leafTransform.clone(), angle, tilt, tiltX: leafTransform.rotation.x, node: leafNodes[pair] });
+  leaves.setColorAt(index, new THREE.Color().setScalar([0.95, 0.72, 0.9, 0.65, 0.82, 1][index]));
+}
+foliage.add(leaves);
+const leafContact = new LeafContact(leafGeometry, leafPoses);
+function updateMapleLeaves(wind, time, dt = 0) {
+  leafPoses.forEach(({ transform, angle, tilt, tiltX, node }, index) => {
+    const flutter = wind * Math.sin(time * (1.05 + index * 0.08) - index * 0.8);
+    const petioleAngle = angle + flutter * 0.055;
+    transform.position.copy(node);
+    transform.rotation.x = tiltX;
+    transform.rotation.z = petioleAngle + flutter * (0.09 + index * 0.015);
+    transform.rotation.y = tilt + flutter * 0.16;
+    transform.updateMatrix();
+  });
+  leafContact.resolve(dt);
+  leafPoses.forEach(({ transform }, index) => leaves.setMatrixAt(index, transform.matrix));
+  leaves.instanceMatrix.needsUpdate = true;
+}
+updateMapleLeaves(0, 0);
+const leafShadows = new LeafShadows(leaves, keyLight);
+const fallingLeaves = new FallingLeaves(leaves, scene);
+let pendingLeafDrops = 0;
+window.addEventListener('keydown', event => {
+  if (event.code !== 'KeyD' || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.target instanceof Element && event.target.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return;
+  pendingLeafDrops++;
+});
+let foliageSway = 0;
+let foliageWind = 0;
+
 function hangerJunction() {
   return { x: physics.support.x, y: 2.35 + physics.support.y - physics.support.lift * 0.75, z: physics.support.z };
 }
 function hangerSurface() {
-  return { x: physics.support.x, y: TOP_Y + 0.06 + physics.support.y, z: physics.support.z, radius: 0.52 };
+  return { ...physics.supportPoint({ x: 0, y: TOP_Y + 0.06, z: 0 }), radius: 0.52, normal: physics.support.normal };
 }
 function hangerEnd(point) {
-  const cosine = Math.cos(physics.support.yaw);
-  const sine = Math.sin(physics.support.yaw);
-  return {
-    x: point.x * cosine + point.z * sine + physics.support.x,
-    y: point.y + physics.support.y,
-    z: -point.x * sine + point.z * cosine + physics.support.z,
-  };
+  return physics.supportPoint(point);
 }
 const hangerCords = [];
 for (let i = 0; i < 3; i++) {
@@ -371,6 +550,7 @@ const ropeShadowObject = new THREE.Object3D();
 const ropeShadowCapacity = hangerCords.reduce((count, { rope }) => count + rope.points.length - 1, physics.chimes.length);
 const ropeShadowGeometry = new THREE.CylinderGeometry(0.004, 0.004, 1, 5);
 const ropeShadowMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+ropeShadowMaterial.visible = false;
 const ropeShadows = new THREE.InstancedMesh(ropeShadowGeometry, ropeShadowMaterial, ropeShadowCapacity);
 ropeShadows.count = 0;
 ropeShadows.castShadow = true;
@@ -388,6 +568,9 @@ function appendRopeShadow(start, end) {
   ropeShadowObject.updateMatrix();
   ropeShadows.setMatrixAt(ropeShadows.count++, ropeShadowObject.matrix);
 }
+
+const geometricShadows = new GeometricShadows(scene, visualRoot, door, panels, keyLight, doorBottom, doorTop);
+fallingLeaves.shadows = geometricShadows;
 
 function animateToneChange(now) {
   if (!toneTransition) return;
@@ -420,7 +603,7 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const cameraRight = new THREE.Vector3();
 const cameraUp = new THREE.Vector3();
-const pickTargets = [topGroup, ...tubeMeshes.map(({ pivot }) => pivot), ...panels.map(({ group }) => group)];
+const pickTargets = [leaves, topGroup, ...tubeMeshes.map(({ pivot }) => pivot), ...panels.map(({ group }) => group)];
 let drag = null;
 
 function castPointer(event) {
@@ -432,12 +615,18 @@ function castPointer(event) {
   raycaster.setFromCamera(pointer, camera);
   visualRoot.updateMatrixWorld(true);
   door.updateMatrixWorld(true);
+  leaves.computeBoundingSphere();
   return raycaster.intersectObjects(pickTargets, true);
 }
 
 sceneElement.addEventListener('pointerdown', event => {
   if (drag || (event.pointerType === 'mouse' && event.button !== 0)) return;
   const hit = castPointer(event)[0];
+  if (hit?.object === leaves) {
+    pendingLeafDrops++;
+    event.preventDefault();
+    return;
+  }
   if (hit?.object.userData.isTop) {
     drag = {
       mode: 'support', pointerId: event.pointerId, x: event.clientX, y: event.clientY,
@@ -447,6 +636,7 @@ sceneElement.addEventListener('pointerdown', event => {
   } else if (hit) {
     if (hit.object.userData.panel) {
       const panel = hit.object.userData.panel;
+      if (panel === panels[0]) doorEntrance = null;
       drag = { mode: 'door', pointerId: event.pointerId, panel, x: event.clientX, offset: panel.offset };
     } else {
       const index = hit.object.userData.chimeIndex;
@@ -462,6 +652,7 @@ sceneElement.addEventListener('pointerdown', event => {
   } else {
     drag = { mode: 'orbit', pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   }
+  if (drag.mode === 'support' || drag.mode === 'tube') motion.setPaused(true);
   sceneElement.setPointerCapture(event.pointerId);
   sceneElement.classList.add('is-dragging');
   event.preventDefault();
@@ -512,6 +703,7 @@ function finishDrag(event) {
   if (!drag || event.pointerId !== drag.pointerId) return;
   if (drag.mode === 'tube') physics.endDrag();
   if (drag.mode === 'support') physics.endSupportDrag();
+  if (drag.mode === 'support' || drag.mode === 'tube') motion.setPaused(false);
   drag = null;
   sceneElement.classList.remove('is-dragging');
   if (sceneElement.hasPointerCapture(event.pointerId)) sceneElement.releasePointerCapture(event.pointerId);
@@ -520,8 +712,10 @@ sceneElement.addEventListener('pointerup', finishDrag);
 sceneElement.addEventListener('pointercancel', finishDrag);
 sceneElement.addEventListener('lostpointercapture', finishDrag);
 resetButton.addEventListener('click', () => {
+  doorEntrance = null;
   if (drag) finishDrag({ pointerId: drag.pointerId });
   physics.reset();
+  motion.clear();
   panels.forEach(panel => {
     panel.offset = panel.side === -1 ? defaultLeftDoorOffset : 0;
     panel.group.position.x = panel.side * 1.67 + panel.offset;
@@ -542,16 +736,46 @@ const step = 1 / 60;
 let lastFrame = performance.now();
 let accumulator = 0;
 let elapsed = 0;
+const motionForce = { x: 0, z: 0 };
+const gravityForce = { x: 0, y: -9.81, z: 0 };
+const supportNormal = new THREE.Vector3();
+const supportYaw = new THREE.Quaternion();
+const upward = new THREE.Vector3(0, 1, 0);
 
 function frame(now) {
-  accumulator = Math.min(accumulator + (now - lastFrame) / 1000, 0.08);
+  if (now - lastSeasonCheck >= 60000) {
+    updateLeafSeason();
+    lastSeasonCheck = now;
+  }
+  if (doorEntrance) {
+    if (doorEntrance.start === null) doorEntrance.start = now;
+    const progress = Math.min((now - doorEntrance.start) / 1500, 1);
+    const eased = progress * progress * (3 - 2 * progress);
+    panels[0].offset = THREE.MathUtils.lerp(doorEntrance.from, defaultLeftDoorOffset, eased);
+    panels[0].group.position.x = -1.67 + panels[0].offset;
+    if (progress === 1) doorEntrance = null;
+  }
+  const frameDelta = Math.min((now - lastFrame) / 1000, 0.08);
+  accumulator = Math.min(accumulator + frameDelta, 0.08);
   lastFrame = now;
+  const inputForce = motion.getForce(now);
+  motionForce.x = inputForce.x * Math.cos(cameraYaw) + inputForce.z * Math.sin(cameraYaw);
+  motionForce.z = -inputForce.x * Math.sin(cameraYaw) + inputForce.z * Math.cos(cameraYaw);
+  const inputGravity = motion.getGravity(now);
+  if (motion.enabled && motion.gravity && now - motion.lastGravity <= 200) {
+    mapGravity(inputGravity, cameraYaw, cameraPitch, gravityForce);
+  } else {
+    gravityForce.x = gravityForce.z = 0;
+    gravityForce.y = -9.81;
+  }
+  const windStrength = Number(windInput.value) / 100;
   while (accumulator >= step) {
     elapsed += step;
-    const impacts = physics.step(step, Number(windInput.value) / 100, elapsed);
+    const impacts = physics.step(step, windStrength, elapsed, motionForce, gravityForce);
+    fallingLeaves.step(step, windStrength, elapsed, gravityForce);
     const junction = hangerJunction();
     const surface = hangerSurface();
-    hangerCords.forEach(({ rope, point }) => rope.step(step, junction, hangerEnd(point), surface));
+    hangerCords.forEach(({ rope, point }) => rope.step(step, junction, hangerEnd(point), surface, gravityForce));
     for (const impact of impacts) {
       audio.strike(impact.second, impact.intensity, `${impact.first}-${impact.second}`);
     }
@@ -559,7 +783,19 @@ function frame(now) {
   }
 
   topGroup.position.set(physics.support.x, TOP_Y + physics.support.y, physics.support.z);
-  topGroup.rotation.y = physics.support.yaw;
+  foliage.position.x = -3.34 + defaultLeftDoorOffset + 0.24;
+  foliage.position.y = cameraTarget.y + (camera.top - 0.1) / Math.cos(cameraPitch)
+    + foliage.position.z * Math.tan(cameraPitch) + 0.4;
+  foliageWind += (windStrength - foliageWind) * (1 - Math.exp(-frameDelta * 1.5));
+  const foliageTarget = foliageWind
+    * (0.14 * Math.sin(elapsed * 0.65) + 0.06 * Math.sin(elapsed * 1.07));
+  foliageSway += (foliageTarget - foliageSway) * (1 - Math.exp(-frameDelta * 3));
+  foliage.rotation.set(foliageSway * 0.4, foliageSway * 0.6, foliageSway);
+  updateMapleLeaves(foliageWind, elapsed, frameDelta);
+  supportNormal.set(physics.support.normal.x, physics.support.normal.y, physics.support.normal.z);
+  topGroup.quaternion.setFromUnitVectors(upward, supportNormal);
+  supportYaw.setFromAxisAngle(upward, physics.support.yaw);
+  topGroup.quaternion.multiply(supportYaw);
   ropeShadows.count = 0;
   hangerCords.forEach(({ line, rope }) => {
     updateRopeLine(line, rope);
@@ -581,6 +817,16 @@ function frame(now) {
   });
   ropeShadows.instanceMatrix.needsUpdate = true;
   animateToneChange(now);
+  visualRoot.updateMatrixWorld(true);
+  door.updateMatrixWorld(true);
+  fallingLeaves.dropIfDue(now);
+  while (pendingLeafDrops > 0) {
+    fallingLeaves.spawn();
+    pendingLeafDrops--;
+  }
+  fallingLeaves.removeBelow(camera);
+  leafShadows.update();
+  geometricShadows.update();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

@@ -164,11 +164,14 @@ export class WindChimePhysics {
     });
     this.dragTarget = null;
     this.support = { x: 0, y: 0, z: 0, lift: 0, vx: 0, vy: 0, vz: 0, yaw: 0, yawVelocity: 0, targetX: 0, targetZ: 0, targetLift: 0, dragged: false };
+    this.support.normal = { x: 0, y: 1, z: 0 };
+    this.transformedAnchor = {};
   }
 
   reset() {
     this.dragTarget = null;
     Object.assign(this.support, { x: 0, y: 0, z: 0, lift: 0, vx: 0, vy: 0, vz: 0, yaw: 0, yawVelocity: 0, targetX: 0, targetZ: 0, targetLift: 0, dragged: false });
+    Object.assign(this.support.normal, { x: 0, y: 1, z: 0 });
     for (const chime of this.chimes) {
       chime.x = chime.z = chime.vx = chime.vz = chime.anchorVX = chime.anchorVY = chime.anchorVZ = 0;
       chime.dragged = false;
@@ -217,8 +220,28 @@ export class WindChimePhysics {
     this.dragTarget = null;
   }
 
-  step(dt, wind, time) {
+  supportPoint(point, result = {}) {
     const support = this.support;
+    const normal = support.normal;
+    const x = point.x * Math.cos(support.yaw) + point.z * Math.sin(support.yaw);
+    const z = -point.x * Math.sin(support.yaw) + point.z * Math.cos(support.yaw);
+    const y = point.y - TOP_Y;
+    const projection = (normal.x * x + normal.z * z) / (1 + normal.y);
+    result.x = x + normal.x * (y - projection) + support.x;
+    result.y = normal.y * y - normal.x * x - normal.z * z + TOP_Y + support.y;
+    result.z = z + normal.z * (y - projection) + support.z;
+    return result;
+  }
+
+  step(dt, wind, time, motion = null, gravity = null) {
+    const support = this.support;
+    const gx = gravity?.x ?? 0;
+    const gy = gravity?.y ?? -GRAVITY;
+    const gz = gravity?.z ?? 0;
+    const gravityLength = Math.hypot(gx, gy, gz);
+    support.normal.x = -gx / gravityLength;
+    support.normal.y = -gy / gravityLength;
+    support.normal.z = -gz / gravityLength;
     let tension = 0;
     if (support.dragged) {
       support.vx += ((support.targetX - support.x) * 180 - support.vx * 22) * dt;
@@ -226,10 +249,17 @@ export class WindChimePhysics {
       support.vy += ((support.targetLift - support.lift) * 180 - support.vy * 22) * dt;
     } else {
       const vertical = Math.sqrt(SUPPORT_LENGTH ** 2 - support.x ** 2 - support.z ** 2);
-      support.vx += (-GRAVITY * support.x / vertical - 2.5 * support.vx) * dt;
-      support.vz += (-GRAVITY * support.z / vertical - 2.5 * support.vz) * dt;
+      const breeze = wind * (0.38 * Math.sin(time * 0.73) + 0.16 * Math.sin(time * 1.31));
+      const direction = time * 0.12;
+      support.vx += (gx + gy * support.x / vertical + breeze * Math.cos(direction) - 2.5 * support.vx) * dt;
+      support.vz += (gz + gy * support.z / vertical + breeze * Math.sin(direction) - 2.5 * support.vz) * dt;
+      if (motion && !this.dragTarget && Number.isFinite(motion.x) && Number.isFinite(motion.z)) {
+        const scale = Math.min(1, 16 / (Math.hypot(motion.x, motion.z) || 1));
+        support.vx += motion.x * scale * dt;
+        support.vz += motion.z * scale * dt;
+      }
       if (support.lift > 0) {
-        support.vy += (-GRAVITY - 2.5 * support.vy) * dt;
+        support.vy += (gy - 2.5 * support.vy) * dt;
       } else {
         tension = Math.max(0, -SUPPORT_TENSION * support.lift - SUPPORT_TENSION_DAMPING * support.vy);
         support.vy += tension * dt;
@@ -264,15 +294,14 @@ export class WindChimePhysics {
     const torque = wind * (0.11 * Math.sin(time * 0.28 + 0.3) + 0.035 * Math.sin(time * 0.51 + 1.1));
     support.yawVelocity += (torque - 0.42 * support.yaw - 0.38 * support.yawVelocity) * dt;
     support.yaw += support.yawVelocity * dt;
-    const cosine = Math.cos(support.yaw);
-    const sine = Math.sin(support.yaw);
     const heading = time * 0.12;
     for (const chime of this.chimes) {
-      const nextX = chime.restAnchor.x * cosine + chime.restAnchor.z * sine + support.x;
-      const nextZ = -chime.restAnchor.x * sine + chime.restAnchor.z * cosine + support.z;
+      const rotated = this.supportPoint(chime.restAnchor, this.transformedAnchor);
+      const nextX = rotated.x;
+      const nextZ = rotated.z;
       const nextVX = (nextX - chime.anchor.x) / dt;
       const nextVZ = (nextZ - chime.anchor.z) / dt;
-      const nextY = chime.restAnchor.y + support.y;
+      const nextY = rotated.y;
       const nextVY = (nextY - chime.anchor.y) / dt;
       const anchorAX = (nextVX - chime.anchorVX) / dt;
       const anchorAY = (nextVY - chime.anchorVY) / dt;
@@ -301,9 +330,10 @@ export class WindChimePhysics {
       );
       const direction = heading + 0.15 * Math.sin(time * 0.9 + chime.index * 0.74);
       const acceleration = wind * 2.2 * gust;
-      const effectiveGravity = clamp(GRAVITY + anchorAY, 0, 25);
-      chime.vx += ((-effectiveGravity * chime.x + acceleration * Math.cos(direction) - anchorAX) / chime.effectiveLength - 0.85 * chime.vx) * dt;
-      chime.vz += ((-effectiveGravity * chime.z + acceleration * Math.sin(direction) - anchorAZ) / chime.effectiveLength - 0.85 * chime.vz) * dt;
+      const effectiveGravity = clamp(-gy + anchorAY, 0, 25);
+      const vertical = Math.sqrt(1 - chime.x ** 2 - chime.z ** 2);
+      chime.vx += ((gx * vertical - effectiveGravity * chime.x + acceleration * Math.cos(direction) - anchorAX) / chime.effectiveLength - 0.85 * chime.vx) * dt;
+      chime.vz += ((gz * vertical - effectiveGravity * chime.z + acceleration * Math.sin(direction) - anchorAZ) / chime.effectiveLength - 0.85 * chime.vz) * dt;
       if (tension > 0) {
         const angle = chime.index * 2.39996 + time * 0.7;
         chime.vx += tension * 0.045 * Math.cos(angle) * dt;

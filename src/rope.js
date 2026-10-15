@@ -24,7 +24,7 @@ export class HangingRope {
     });
   }
 
-  step(dt, start, end, surface = null) {
+  step(dt, start, end, surface = null, gravity = null) {
     const points = this.points;
     const last = points.length - 1;
     if (Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) >= this.segmentLength * last - 1e-5) {
@@ -44,9 +44,9 @@ export class HangingRope {
       const x = point.x;
       const y = point.y;
       const z = point.z;
-      point.x += (x - point.oldX) * 0.985;
-      point.y += (y - point.oldY) * 0.985 - 9.81 * dt * dt;
-      point.z += (z - point.oldZ) * 0.985;
+      point.x += (x - point.oldX) * 0.985 + (gravity?.x ?? 0) * dt * dt;
+      point.y += (y - point.oldY) * 0.985 + (gravity?.y ?? -9.81) * dt * dt;
+      point.z += (z - point.oldZ) * 0.985 + (gravity?.z ?? 0) * dt * dt;
       point.oldX = x;
       point.oldY = y;
       point.oldZ = z;
@@ -76,10 +76,20 @@ export class HangingRope {
       if (surface) {
         for (let index = 1; index < last; index++) {
           const point = points[index];
-          if (Math.hypot(point.x - surface.x, point.z - surface.z) <= surface.radius
-            && point.y < surface.y) {
-            point.y = surface.y;
-            point.oldY = surface.y;
+          const normal = surface.normal ?? { x: 0, y: 1, z: 0 };
+          const dx = point.x - surface.x;
+          const dy = point.y - surface.y;
+          const dz = point.z - surface.z;
+          const height = dx * normal.x + dy * normal.y + dz * normal.z;
+          const radius = Math.hypot(dx - height * normal.x, dy - height * normal.y, dz - height * normal.z);
+          if (radius <= surface.radius && height < 0) {
+            point.x -= height * normal.x;
+            point.y -= height * normal.y;
+            point.z -= height * normal.z;
+            const oldHeight = (point.oldX - surface.x) * normal.x + (point.oldY - surface.y) * normal.y + (point.oldZ - surface.z) * normal.z;
+            point.oldX -= oldHeight * normal.x;
+            point.oldY -= oldHeight * normal.y;
+            point.oldZ -= oldHeight * normal.z;
           }
         }
       }
