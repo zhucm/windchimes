@@ -28,6 +28,23 @@ test('without wind, every tube hangs below its fixed attachment', () => {
   }
 });
 
+test('wind gently sways the wooden top and it settles after the wind stops', () => {
+  const physics = new WindChimePhysics();
+  let maximum = 0;
+  let minimumX = Infinity;
+  let maximumX = -Infinity;
+  for (let frame = 0; frame < 1800; frame++) {
+    physics.step(1 / 60, 0.82, frame / 60);
+    maximum = Math.max(maximum, Math.hypot(physics.support.x, physics.support.z));
+    minimumX = Math.min(minimumX, physics.support.x);
+    maximumX = Math.max(maximumX, physics.support.x);
+  }
+  assert.ok(maximum > 0.02 && maximum < 0.06);
+  assert.ok(minimumX < -0.01 && maximumX > 0.01);
+  for (let frame = 1800; frame < 3000; frame++) physics.step(1 / 60, 0, frame / 60);
+  assert.ok(Math.hypot(physics.support.x, physics.support.z) < 0.001);
+});
+
 test('five minutes of strong wind causes collisions without flipped or escaped tubes', () => {
   const physics = new WindChimePhysics();
   let impacts = 0;
