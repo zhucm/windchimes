@@ -6,6 +6,9 @@
 
 ## 目录与命名
 
+- `src/feature-guide.js` 和 `src/feature-guide.css`：独立功能说明下拉组件，右上角打开，支持外部点击和 Escape 关闭；样式由 HTML 加载。桌面显示正式访问地址二维码，760px 以下及移动设备隐藏二维码。
+- `public/mobile-access-qr.svg`：正式地址 `https://windchimes.yotooapp.com` 的访问二维码，离线生成，地址变更时重新生成。
+
 - `index.html`：页面结构与入口。
 - `src/`：应用源码；`main.js` 管理三维场景与交互，`shadows.js` 管理沿方向光投影真实几何的阴影，`physics.js` 管理圆盘和吊管的摆动与碰撞，`rope.js` 管理圆盘上方三根绳索的分段重力模拟，`audio.js` 管理碰撞音效，`style.css` 管理界面样式。
 - `test/`：物理模拟的长时间稳定性和碰撞测试，文件名以 `.test.js` 结尾。
