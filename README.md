@@ -1,6 +1,8 @@
 # 听风 · Wind Chimes
 
 一个参考本地图片制作的交互风铃，参考图片不包含在仓库中。风铃上方三根绳索的汇合点藏于画面顶部，木质圆盘完整可见；风铃悬在两扇可左右滑动的浅木色格子玻璃推门前，格框和淡浅蓝色的玻璃延伸到页面底部，圆盘、吊管及其绳索的淡影随摆动落在右侧玻璃上。Three.js 负责画面，固定步长的重力摆动模拟负责风与金属管碰撞，Web Audio API 根据碰撞强度合成音效。
+<img width="1906" height="1204" alt="image" src="https://github.com/user-attachments/assets/c9da245b-0f7c-4182-a7a7-a4bba4fde9d5" />
+
 
 ## 运行
 
